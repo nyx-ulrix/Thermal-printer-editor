@@ -11,7 +11,24 @@ Label design and printing for the **Gprinter GP-3120TL** (TSPL, 203 dpi), in thr
 
 The web editor and the board are one Node server (`kanban/server.mjs`); the host name decides which site a request gets. Both sites are private: Google sign-in, and only listed email addresses get in.
 
-**[Download the Windows installer](https://github.com/nyx-ulrix/Thermal-printer-editor/releases/latest)**
+**[Download the Windows installer](https://github.com/nyx-ulrix/Thermal-printer-editor/releases/latest)** · [Demo video](docs/media/demo.mp4) · [Tutorials](docs/TUTORIALS.md) · [TSPL reference](docs/TSPL.md)
+
+> **Skills demonstrated:** TypeScript, React 19, Electron, Vite, Node.js (zero-dependency HTTP server), Python (stdlib systemd service), Google OAuth 2.0 with PKCE, Google Calendar API, Server-Sent Events, MariaDB.
+> Techniques: event sourcing and pub/sub, an exactly-once-ish pull print queue with idempotent job ids, raw printer-language generation (TSPL) and 1-bit image rasterising/dithering, a WYSIWYG canvas editor with undo/redo, CSP hashing and session security, installable PWAs, and a scoped test suite on Node's built-in runner.
+
+![Demo: designing a label, printing it through the agent, then printing a kanban card](docs/media/demo.gif)
+
+| Label editor (design) | Print page | Kanban board |
+|---|---|---|
+| ![Editor design view](docs/media/editor-design.webp) | ![Editor print view](docs/media/editor-print.webp) | ![Kanban board](docs/media/board.webp) |
+| **Board print view** (every card as its 203 dpi label) | **Printer and resources** (agent stats) | **Phone layouts** |
+| ![Board print view](docs/media/board-print-view.webp) | ![Board settings with printer and resource monitor](docs/media/board-resources.webp) | ![Board on a phone](docs/media/board-phone.webp) |
+
+More screens: [Home](docs/media/editor-home.webp) · [TSPL panel](docs/media/editor-tspl.webp) · [Save template](docs/media/editor-save-dialog.webp) · [Editor settings](docs/media/editor-settings.webp) · [Editor on a phone](docs/media/editor-phone.webp) · [Board settings](docs/media/board-settings.webp)
+
+What the printer received for the label above, rendered straight from the TSPL bitmap the agent wrote ([commands](docs/media/sample-editor-label.tspl)):
+
+![The label as printed: FILAMENT / PETG black / 0042](docs/media/sample-editor-label.png)
 
 ## Contents
 
@@ -30,6 +47,7 @@ The web editor and the board are one Node server (`kanban/server.mjs`); the host
 - [Project layout](#project-layout)
 - [Troubleshooting](#troubleshooting)
 - [Known limits](#known-limits)
+- [FAQ](#faq)
 - [Further reading](#further-reading)
 
 ## Desktop editor
@@ -135,23 +153,34 @@ Expiry rules:
 
 ## Architecture
 
-```
- Browser (board)          Browser (web editor)                  Windows desktop editor
-       |  SSE + JSON API          |  JSON API                          |  USB, raw TSPL
-       v                          v                                    v
- +-------------------------------------------+                   GP-3120TL
- |  kanban/server.mjs  (Node 20+, no deps)   |
- |  - host routing: board / editor site      |
- |  - Google sign-in, sessions               |
- |  - event-sourced pub/sub broker           |
- |  - editor storage, print queue            |
- +-------------------------------------------+
-       |  data API (service key)       ^  POST /api/agent/poll every 3 s (Bearer token)
-       v                               |
- Deployer project MariaDB        agent/printer_agent.py (Linux, systemd)
- kanban_events, editor_kv,             |  /dev/usb/lp0, tcp://host:9100 or a raw CUPS queue
- kanban_sessions, print_payloads       v
-                                   GP-3120TL
+```mermaid
+flowchart TB
+  subgraph Clients
+    B["Board (kanban/public/index.html)<br/>PWA, SSE"]
+    W["Web editor (src/ + src/web/bridge.ts)<br/>React, PWA"]
+    D["Desktop editor (Electron)<br/>electron/main.ts + rawPrint.ts"]
+  end
+  subgraph Server["kanban/server.mjs (Node 20+, no dependencies)"]
+    R["Host routing: kanban.* / printer-editor.*"]
+    A["Google sign-in (OAuth + PKCE), sessions, CSRF header, CSP"]
+    K["Event-sourced broker<br/>tasks, print (persisted); printer, resources (ephemeral)"]
+    Q["Print queue: task + raw jobs, expiry, idempotent job ids"]
+    C["calendar.mjs: one-way Google Calendar sync"]
+  end
+  DB[("Deployer project MariaDB<br/>kanban_events, editor_kv, kanban_sessions,<br/>print_payloads, kanban_calendar")]
+  F[("Local files: kanban/data/")]
+  AG["agent/printer_agent.py<br/>Linux, systemd, stdlib only"]
+  P["Gprinter GP-3120TL<br/>TSPL, 203 dpi"]
+  G["Google APIs"]
+  B -- "JSON API + Server-Sent Events" --> R
+  W -- "JSON API (raw TSPL as base64)" --> R
+  R --> A --> K --> Q
+  K --> C --> G
+  K -- "data API (service key)" --> DB
+  K -. "no Deployer key" .-> F
+  AG -- "POST /api/agent/poll every 3 s (Bearer token)" --> Q
+  AG -- "/dev/usb/lp0, tcp://host:9100 or CUPS raw" --> P
+  D -- "Windows spooler, RAW datatype over USB" --> P
 ```
 
 - **Event log.** Every change is an event (`task.created`, `task.updated`, `task.deleted`, `print.requested`, `print.sent`, `print.finished`) with a unique id. The broker appends it to the log first, then applies it to in-memory state, then fans it out to subscribers, one event at a time, so log order is apply order. If the append fails, the request fails and nothing changes. Board state is the fold of the log, replayed on boot (duplicate ids are skipped; a torn last line in the file log is cut off).
@@ -237,7 +266,7 @@ Live on the Deployer instance at https://deployer.liewjiaen.com, project **Therm
 | Domains | `kanban.liewjiaen.com`, `printer-editor.liewjiaen.com` |
 | Environment | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `SESSION_SECRET`, `AGENT_TOKEN`, `KANBAN_ORIGIN`, `EDITOR_ORIGIN` |
 
-Every push to `main` deploys automatically. From the Deployer CLI:
+Every push to `main` deploys automatically. [`deploy/deployer.json`](deploy/deployer.json) describes the same settings in machine-readable form (build, start, port variable, health path, required variables) so on-demand rules (start on visit, idle shutdown) can be applied to this existing app. The app makes no AI or other paid API calls, so it needs no visitor keys. From the Deployer CLI:
 
 ```bash
 deployer app show thermal-kanban/thermal-kanban        # status, addresses, variable names
@@ -349,6 +378,10 @@ kanban/
   public/index.html  The board (one file, inline CSS and JS)
 agent/               Linux print agent, systemd unit, installer, env example
 docs/WEB.md          Web and API contract
+docs/TSPL.md         TSPL output reference with captured samples
+docs/TUTORIALS.md    How-to guides
+docs/media/          Screenshots, demo video and sample labels
+deploy/deployer.json Deployer manifest for the live app
 docs/audits/         Security, correctness and UI audit records
 STYLE_GUIDE.md       Visual rules for the board
 HANDOVER.md          Current state and next steps
@@ -373,7 +406,20 @@ vite.web.config.ts   Web editor build config
 - The sign-in rate limit trusts the `cf-connecting-ip` header, which is only reliable behind the Cloudflare tunnel.
 - `cups:` printer targets are untested under the service's strict filesystem protection.
 
+## FAQ
+
+- **Does it need a printer to try?** No. Run the server with `ALLOW_OPEN_BOARD=1` and point a local agent at a file (`PRINTER=/tmp/label.prn`, see [Run locally](#run-locally)); every label lands in that file as TSPL. [docs/TSPL.md](docs/TSPL.md) shows how to read it.
+- **Why raw TSPL instead of the Windows driver?** The driver re-scales and re-pages labels to its own paper settings. Raw TSPL carries the label's size, gap, density and speed itself, so what you design is what prints.
+- **Why does the agent pull jobs instead of the server pushing them?** The printer sits on a home network with no inbound ports. The agent makes outbound HTTPS requests only, so the printer never faces the internet.
+- **Can the same label print twice?** Every job has an id; a retry reuses it, the agent remembers the last 200 finished ids, and a job interrupted mid-write is reported failed instead of reprinted.
+- **Other printers?** Any TSPL printer should work (most Gprinter, TSC and Xprinter label models). Change the DPI in Settings if it is not 203 dpi.
+- **Does it use AI or need an API key?** No.
+- **Running the server tests on Windows?** They pass; POSIX permission checks are skipped there because Windows has no mode bits.
+
 ## Further reading
+
+- [docs/TUTORIALS.md](docs/TUTORIALS.md): step-by-step guides (first label, serial numbers, board printing, local setup without a printer)
+- [docs/TSPL.md](docs/TSPL.md): what the editor and the agent send to the printer, with real captured output
 
 - [docs/WEB.md](docs/WEB.md): the full web and API contract
 - [agent/README.md](agent/README.md): print agent install, calibration and troubleshooting
