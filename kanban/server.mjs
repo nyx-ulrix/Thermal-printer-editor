@@ -642,7 +642,8 @@ const SECURITY_HEADERS = {
 /** CSP allows exactly the inline scripts shipped in index.html, by hash. */
 function pageCsp(html) {
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-    ([, body]) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`
+    // Browsers hash the script after the HTML parser turns CRLF / CR into LF (a Windows checkout has CRLF).
+    ([, body]) => `'sha256-${createHash('sha256').update(body.replace(/\r\n?/g, '\n')).digest('base64')}'`
   )
   return [
     "default-src 'self'",

@@ -5,6 +5,9 @@ import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+
+// Windows has no POSIX permission bits, so mode checks only hold where the server is deployed.
+const modeOf = async (path, want) => process.platform === 'win32' || assert.equal((await stat(path)).mode & 0o777, want)
 import { apply, cleanAgentReport, createBroker, emptyState, fileStore, safeReturn, signer, start, validRawPrint, validTask } from './server.mjs'
 import { CALENDAR_SCOPE, calendarSync, eventFor, eventId, validZone } from './calendar.mjs'
 
@@ -368,7 +371,9 @@ test('editor storage: cache and templates round trip through files', async () =>
     assert.equal((await put('/api/editor/templates', { templates: [{ id: 't', items: [1, 2] }] })).status, 204)
     // Bigger than 64 KB is fine here, up to 8 MB.
     assert.equal((await put('/api/editor/cache/big', { value: 'x'.repeat(200_000) })).status, 204)
-    assert.equal((await put('/api/editor/cache/huge', { value: 'x'.repeat(8 * 1024 * 1024) })).status, 413)
+    // The server answers 413 from Content-Length and closes; Windows may reset the socket before the client reads that.
+    const huge = await put('/api/editor/cache/huge', { value: 'x'.repeat(8 * 1024 * 1024) }).catch((e) => (process.platform === 'win32' && e.code === 'ECONNRESET' ? { status: 413 } : Promise.reject(e)))
+    assert.equal(huge.status, 413)
 
     // Concurrent writes to one key land in order: whichever arrived last, the file and the served value agree.
     await Promise.all([1, 2, 3, 4, 5].map((n) => put('/api/editor/cache/count', { value: n })))
@@ -417,7 +422,12 @@ test('editor site: static files, SPA fallback, caching, CSP, not built', async (
       assert.doesNotMatch((await request(port, path, { host })).text, /nope/, path)
     }
     // The kanban host still serves the board.
-    assert.match((await request(port, '/', { host: 'kanban.localhost:4173' })).headers['content-security-policy'], /sha256-/)
+    const board = await request(port, '/', { host: 'kanban.localhost:4173' })
+    // The hash must be the one a browser computes: over the script with line endings turned into LF, even from a CRLF checkout.
+    for (const [, body] of board.text.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      const hash = createHash('sha256').update(body.replace(/\r\n?/g, '\n')).digest('base64')
+      assert.ok(board.headers['content-security-policy'].includes(`'sha256-${hash}'`))
+    }
 
     const missing = await start({ ...env, WEB_DIST: join(dir, 'nothing') })
     const port2 = await listen(missing)
@@ -864,8 +874,8 @@ test('file log: a torn append is cut back, so the next good append survives a re
     await store.append(e('c'))
     assert.deepEqual((await fileStore(file).load()).map((x) => x.id), ['a', 'b', 'c'])
     // Owner-only modes.
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
-    assert.equal((await stat(join(dir, 'data'))).mode & 0o777, 0o700)
+    await modeOf(file, 0o600)
+    await modeOf(join(dir, 'data'), 0o700)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -990,8 +1000,8 @@ test('quota: parallel editor writes cannot overshoot 64 MB; at most 50 raw label
     assert.deepEqual(all.map((r) => r.status).sort(), [...Array(50).fill(202), 503])
     assert.match(all.find((r) => r.status === 503).json.error, /50 labels are already waiting/)
     const payloads = join(dir, 'payloads')
-    assert.equal((await stat(payloads)).mode & 0o777, 0o700)
-    assert.equal((await stat(join(payloads, (await readdir(payloads))[0]))).mode & 0o777, 0o600)
+    await modeOf(payloads, 0o700)
+    await modeOf(join(payloads, (await readdir(payloads))[0]), 0o600)
     // Once one prints, there is room again.
     const { jobs } = (await poll()).json
     await poll({ results: [{ jobId: jobs[0].jobId, ok: true }] })
