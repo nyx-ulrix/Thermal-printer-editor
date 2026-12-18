@@ -74,28 +74,28 @@ function refocusMoveControl(root: HTMLElement | null, id: string, control: MoveC
 }
 
 const PREVIEW_ZOOM = 2
-const NARROW_QUERY = '(max-width: 820px)'
 
 /**
  * The preview is drawn at 2x; on a phone that is wider than the screen, so it
  * shrinks to the space left by the page, panel and canvas padding.
  */
-function useFittedPreviewZoom(widthMm: number): number {
-  const measure = () => {
-    if (!window.matchMedia(NARROW_QUERY).matches) return PREVIEW_ZOOM
-    const available = window.innerWidth - 32 - 34 - 32 - 8
-    const fit = Math.floor((available / (widthMm * getBasePxPerMm())) * 20) / 20
-    return clamp(fit, 0.25, PREVIEW_ZOOM)
-  }
-  const [zoom, setZoom] = useState(measure)
+/** Largest zoom (up to PREVIEW_ZOOM) at which the label fits the preview panel; a fixed 2x cut wide labels off. */
+function useFittedPreviewZoom(widthMm: number, box: RefObject<HTMLElement | null>): number {
+  const [zoom, setZoom] = useState(PREVIEW_ZOOM)
   useEffect(() => {
-    const update = () => setZoom(measure())
+    const el = box.current
+    if (!el) return
+    const update = () => {
+      const style = getComputedStyle(el)
+      // Panel padding, the 34 px ruler and a little slack.
+      const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 34 - 8
+      setZoom(clamp(Math.floor((available / (widthMm * getBasePxPerMm())) * 20) / 20, 0.25, PREVIEW_ZOOM))
+    }
     update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-    // measure reads only widthMm and the window.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widthMm])
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [widthMm, box])
   return zoom
 }
 
@@ -123,7 +123,8 @@ export default function PrintView({
   onSaveFill,
   onDeleteFill
 }: PrintViewProps) {
-  const previewZoom = useFittedPreviewZoom(media.widthMm)
+  const previewBox = useRef<HTMLElement | null>(null)
+  const previewZoom = useFittedPreviewZoom(media.widthMm, previewBox)
   const firstInput = useRef<HTMLInputElement | null>(null)
   const [attempted, setAttempted] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -473,7 +474,7 @@ export default function PrintView({
       </div>
 
       <aside className="page-aside">
-        <section className="panel">
+        <section className="panel" ref={previewBox}>
           <h2>What will print</h2>
           <LabelCanvas
             media={media}
@@ -548,7 +549,8 @@ function PrintField({
             onFocus={handleSelectAllOnFocus}
             onMouseUp={handleSelectAllOnMouseUp}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
+              // Ctrl/Cmd+Enter belongs to the page-wide handler; handling it here too printed twice.
+              if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return
               event.preventDefault()
               const textInputs = [
                 ...(event.currentTarget
