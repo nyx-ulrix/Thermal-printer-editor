@@ -1,0 +1,19 @@
+{
+  "name": "thermal-kanban",
+  "existing_app": "thermal-kanban/thermal-kanban",
+  "type": "node",
+  "root": ".",
+  "node": "22",
+  "install": "ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci",
+  "build": "npm run build:web",
+  "start": "npm run start:web",
+  "port_env": "PORT",
+  "health": "/healthz",
+  "domains": ["kanban.liewjiaen.com", "printer-editor.liewjiaen.com"],
+  "byo_keys": [],
+  "env_needed": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ALLOWED_EMAILS", "SESSION_SECRET", "AGENT_TOKEN", "KANBAN_ORIGIN", "EDITOR_ORIGIN"],
+  "env_optional": ["PRINT_EMAILS"],
+  "api_key": "kanban-app (role service), attached so DEPLOYER_URL / DEPLOYER_PROJECT_ID / DEPLOYER_API_KEY are injected",
+  "single_instance": true,
+  "notes": "Already live on Deployer: apply on-demand rules to the existing app, do not create a new deployment. Start-on-visit caveat: the Linux print agent polls POST /api/agent/poll every 3 s, which keeps the app awake; idle shutdown should ignore that route (or accept the app staying up). While the app is stopped, queued labels wait and the agent retries. No AI calls, so no visitor keys. Both sites are private (Google sign-in, ALLOWED_EMAILS)."
+}
