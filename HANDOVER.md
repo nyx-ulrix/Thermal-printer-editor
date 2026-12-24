@@ -1,6 +1,6 @@
 # Handover: kanban board, print agent, deploy
 
-Last updated 2026-10-26 (tooling moved to the Linux machine that also hosts Deployer). Work was stopped on request; this file is the brief for whoever (person or AI session) picks it up.
+Last updated 2026-10-26 (tooling moved to the Linux machine that also hosts Deployer). This file covers what is built, how it works and what is left.
 
 ## What exists
 
@@ -32,13 +32,12 @@ Deployed 2026-10-27. Not done yet: the print agent upgrade on this machine and a
 
 ## Deployer (https://deployer.liewjiaen.com)
 
-The user always deploys to this instance. **It runs on this same Linux machine** (the one the repo is cloned on): systemd `deployer.service` (`/opt/deployer`, CLI `deployer`), Docker containers behind Caddy on `http://localhost:8080` (apps on 8100-8199), published as https://deployer.liewjiaen.com through a Cloudflare tunnel. Health: `curl http://localhost:8080/v1/health`. Drive the dashboard with Playwright (MCP server `playwright`) at http://localhost:8080; the user signs in there themselves.
+The project deploys to this instance. **It runs on this same Linux machine** (the one the repo is cloned on): systemd `deployer.service` (`/opt/deployer`, CLI `deployer`), Docker containers behind Caddy on `http://localhost:8080` (apps on 8100-8199), published as https://deployer.liewjiaen.com through a Cloudflare tunnel. Health: `curl http://localhost:8080/v1/health`.
 
 - Project **Thermal Kanban**, managed MariaDB `main-sql` (healthy).
 - API key **kanban-app**, role `service`, created. Do not copy its secret anywhere: attach it to the app (`api_key_id`), which injects `DEPLOYER_URL`, `DEPLOYER_PROJECT_ID`, `DEPLOYER_API_KEY`.
 - **App `thermal-kanban/thermal-kanban`** is **live** (2026-10-27) at https://kanban.liewjiaen.com and https://printer-editor.liewjiaen.com: repo root, preset `node`, install `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, build `npm run build:web`, start `npm run start:web`, key `kanban-app` attached, push to `main` deploys. Env: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `SESSION_SECRET`, `AGENT_TOKEN`, `KANBAN_ORIGIN`, `EDITOR_ORIGIN`, `DEPLOYER_SOURCE_ID` (main-sql; set as a workaround before the server learned to find the source through the schema endpoint, since API keys may not list data sources).
-- Drive it from the CLI (signed in on this machine): `deployer app show|logs thermal-kanban/thermal-kanban`, `deployer env list|set <app> NAME`, `deployer deploy <app> --wait`. Read `AGENT_TOKEN` for the print agent with `deployer env list thermal-kanban/thermal-kanban --show` (never paste it into chat).
-- Before any deploy, the deploy-website skill still asks the platform question; the answer so far has always been this instance.
+- Drive it from the CLI (signed in on this machine): `deployer app show|logs thermal-kanban/thermal-kanban`, `deployer env list|set <app> NAME`, `deployer deploy <app> --wait`. Read `AGENT_TOKEN` for the print agent with `deployer env list thermal-kanban/thermal-kanban --show`.
 
 ## Linux server (printer side)
 
@@ -65,32 +64,10 @@ Details and troubleshooting: `agent/README.md`.
 
 ## Next steps, in order
 
-1. ~~Finish UI interaction checks.~~ Done 2026-10-26 (Playwright library; the Playwright MCP server cannot launch here because there is no Chrome at `/opt/google/chrome/chrome`).
+1. ~~Finish UI interaction checks.~~ Done 2026-10-26.
 2. ~~Audit loop.~~ Done 2026-10-26, four rounds. See `docs/audits/`.
 3. ~~Commit, push to `main`.~~ Done.
 4. ~~Deploy.~~ Done 2026-10-27. **Install the print agent on this machine**, point the Linux agent at the hostname and confirm the board shows PRINTER READY.
 5. ~~Refresh the graph.~~ Done 2026-10-26; refresh again after code changes with `/graphify . --update`.
 6. **Google Calendar:** done 2026-10-27. Calendar API enabled in the sign-in client's project; the Data access scope step was skipped (Google shows an "unverified app" warning: Advanced → Go to …). `CALENDAR_AT_SIGNIN=1` is set, so signing in links the calendar. The consent screen is in Testing mode: access lapses after 7 days and the board offers Reconnect.
-7. **Print agent upgrade (user, sudo):** `sudo sh agent/install.sh` so labels carry urgency, due date and time.
-
-## Working instructions for the next session
-
-These are the user's standing instructions for this work. Follow them without asking again.
-
-### Parallel agents
-
-Split independent work across background agents (Agent tool) and run them at the same time; keep the integration and final checks in the main session. Good splits: server vs UI vs Linux agent; one auditor per audit dimension. Give each agent a complete brief (files it owns, files it must not touch, the contract it codes against, what "done" looks like, a short report format) because it sees nothing else. Two agents never edit the same file. Verify every agent's report yourself (run the tests, look at the diff) before telling the user it is done.
-
-### Audit loop
-
-Audits run as several agents in parallel, each read-only and given the code, not your conclusions:
-
-1. **Security**: `kanban/server.mjs`, `kanban/public/index.html`, `agent/` (auth, cookie, CSRF, CSP, rate limit, input validation, SSE limits, data API use, secret handling, TSPL injection, install script and systemd hardening, redirects and TLS in the agent, anything that lets someone on the internet print or read tasks).
-2. **Correctness and robustness**: event ordering, replay, job delivery and redelivery, lost acks, reconnects, agent offline/online transitions, partial failures of the Deployer data API.
-3. **UI/UX against taste**: load the `design-taste-frontend` skill (from https://github.com/Leonxlnx/taste-skill; use its app-screen run) and `STYLE_GUIDE.md`, then audit `kanban/public/index.html`. Apply only the parts that fit a dense app UI (design read, dials, layout, shape lock, WCAG AA contrast, labels above inputs, copy self-audit, reduced motion, type and spacing rhythm, mobile 375 px); ignore landing-page-only rules. Use Playwright (MCP server `playwright`) with screenshots at 1440 px and 375 px.
-
-Each auditor returns findings as: file:line, severity, concrete failure scenario, suggested fix. The main session verifies each finding (reproduce or reason it through), fixes the confirmed ones (in parallel agents when the fixes touch different files), reruns `npm test`, the agent self-test and the end-to-end check, then **runs the audits again on the changed code**. Stop when a full round returns no confirmed findings at medium severity or above, or after 4 rounds (then list what is left for the user). Write the outcome of each round to `docs/audits/<date>-round-<n>.md`.
-
-### Auto-continue and the weekly limit
-
-The user wants this week's usage used up on this work: keep going through the steps above without stopping to ask, except for things that genuinely need the user (secrets, deploy platform question, anything outward-facing not already approved). If a session or usage limit stops work, resume as soon as it resets: this runs in the coding-agent CLI on the Linux machine, so schedule a one-off resume at the reset time with `/schedule` (prompt "Continue the work in HANDOVER.md from the first unfinished step") or, inside a `/loop`, `ScheduleWakeup`. On resume, read this file and `git log` first, and update this file's tables before stopping again.
+7. **Print agent upgrade (needs sudo):** `sudo sh agent/install.sh` so labels carry urgency, due date and time.
