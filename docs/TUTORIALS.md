@@ -1,6 +1,6 @@
 # Tutorials and how-to guides
 
-Short, task-shaped guides. For the full feature list see the [README](../README.md); for what reaches the printer see [TSPL.md](TSPL.md).
+Short, task-shaped guides. For the full feature list see the [user guide](USER_GUIDE.md); for what reaches the printer see [TSPL.md](TSPL.md).
 
 - [1. Design your first template](#1-design-your-first-template)
 - [2. Print a run with serial numbers](#2-print-a-run-with-serial-numbers)

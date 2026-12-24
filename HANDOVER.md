@@ -6,8 +6,8 @@ Last updated 2026-10-26 (tooling moved to the Linux machine that also hosts Depl
 
 | Part | Where | State |
 |---|---|---|
-| Pub/sub server | `kanban/server.mjs`, tests in `kanban/server.test.mjs` | Done, incl. Google sign-in, editor site, editor storage, raw prints, due dates and times, install files (`docs/WEB.md`). `cd kanban && npm test` passes (30 tests). Node 20+, no dependencies. |
-| Google Calendar sync | `kanban/calendar.mjs` | Done and tested against stand-in Google servers; not yet connected for real (needs the Cloud Console steps below). One way, board to a "Kanban" calendar the app creates. |
+| Pub/sub server | `kanban/server.mjs`, tests in `kanban/server.test.mjs` | Done, incl. Google sign-in, editor site, editor storage, raw prints, due dates and times, install files (`docs/WEB.md`). `cd kanban && npm test` passes (38 tests on 2026-12-24). Node 20+, no dependencies. |
+| Google Calendar sync | `kanban/calendar.mjs` | Done and tested against stand-in Google servers; set up for real on 2026-10-27. One way, board to a "Kanban" calendar the app creates. |
 | Editor web build | `src/web/`, `vite.web.config.ts`, `npm run build:web` / `npm run start:web` | Done. Electron build unchanged. |
 | Web UI | `kanban/public/index.html` (one file, inline CSS/JS), `manifest.webmanifest`, `sw.js`, `icons/` | Done: urgency bands, due date and time, column colours, foldable columns sorted by due date then urgency, Settings (account, Google Calendar, printer and resources), touch drag, installable (riso to-do icon). Checked in a browser at 1440 px and 375 px touch. |
 | Linux print agent | `agent/` (`printer_agent.py`, `install.sh`, systemd unit, env example, README) | Done: task and raw jobs, persisted state (`/var/lib/kanban-print-agent`) so restarts never reprint, transient printer errors retried. `python3 -I agent/printer_agent.py --self-test` passes. Not yet run against a real printer. |
@@ -16,7 +16,7 @@ Last updated 2026-10-26 (tooling moved to the Linux machine that also hosts Depl
 | Design rules | `STYLE_GUIDE.md` | Written. |
 | Knowledge graph | `graphify-out/` (git-ignored) | Built; code refreshed 2026-10-26 with `graphify update .` (1034 nodes). Doc changes are not re-extracted yet: run `/graphify . --update` for those. |
 
-Deployed 2026-10-27. Not done yet: the print agent upgrade on this machine, a first real print, and the Google Cloud settings for the calendar sync (see "Next steps").
+Deployed 2026-10-27. Not done yet: the print agent upgrade on this machine and a first real print (see "Next steps").
 
 ## How it works (one paragraph each)
 
@@ -32,9 +32,9 @@ Deployed 2026-10-27. Not done yet: the print agent upgrade on this machine, a fi
 
 ## Deployer (https://deployer.liewjiaen.com)
 
-The user always deploys to this instance. **It runs on this same Linux machine** (the one the repo is cloned on, `/home/jiaen`): systemd `deployer.service` (`/opt/deployer`, CLI `deployer`), Docker containers behind Caddy on `http://localhost:8080` (apps on 8100-8199), published as https://deployer.liewjiaen.com through a Cloudflare tunnel. Health: `curl http://localhost:8080/v1/health`. Drive the dashboard with Playwright (MCP server `playwright`) at http://localhost:8080; the user signs in there themselves.
+The user always deploys to this instance. **It runs on this same Linux machine** (the one the repo is cloned on): systemd `deployer.service` (`/opt/deployer`, CLI `deployer`), Docker containers behind Caddy on `http://localhost:8080` (apps on 8100-8199), published as https://deployer.liewjiaen.com through a Cloudflare tunnel. Health: `curl http://localhost:8080/v1/health`. Drive the dashboard with Playwright (MCP server `playwright`) at http://localhost:8080; the user signs in there themselves.
 
-- Project **Thermal Kanban**, id `a4cd4446-734a-4006-a445-aa72e3ea5cea`, managed MariaDB `main-sql` (healthy).
+- Project **Thermal Kanban**, managed MariaDB `main-sql` (healthy).
 - API key **kanban-app**, role `service`, created. Do not copy its secret anywhere: attach it to the app (`api_key_id`), which injects `DEPLOYER_URL`, `DEPLOYER_PROJECT_ID`, `DEPLOYER_API_KEY`.
 - **App `thermal-kanban/thermal-kanban`** is **live** (2026-10-27) at https://kanban.liewjiaen.com and https://printer-editor.liewjiaen.com: repo root, preset `node`, install `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, build `npm run build:web`, start `npm run start:web`, key `kanban-app` attached, push to `main` deploys. Env: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `SESSION_SECRET`, `AGENT_TOKEN`, `KANBAN_ORIGIN`, `EDITOR_ORIGIN`, `DEPLOYER_SOURCE_ID` (main-sql; set as a workaround before the server learned to find the source through the schema endpoint, since API keys may not list data sources).
 - Drive it from the CLI (signed in on this machine): `deployer app show|logs thermal-kanban/thermal-kanban`, `deployer env list|set <app> NAME`, `deployer deploy <app> --wait`. Read `AGENT_TOKEN` for the print agent with `deployer env list thermal-kanban/thermal-kanban --show` (never paste it into chat).
@@ -70,7 +70,7 @@ Details and troubleshooting: `agent/README.md`.
 3. ~~Commit, push to `main`.~~ Done.
 4. ~~Deploy.~~ Done 2026-10-27. **Install the print agent on this machine**, point the Linux agent at the hostname and confirm the board shows PRINTER READY.
 5. ~~Refresh the graph.~~ Done 2026-10-26; refresh again after code changes with `/graphify . --update`.
-6. **Google Calendar:** done 2026-10-27. Calendar API enabled in project 288417034809; the Data access scope step was skipped (Google shows an "unverified app" warning: Advanced → Go to …). `CALENDAR_AT_SIGNIN=1` is set, so signing in links the calendar. The consent screen is in Testing mode: access lapses after 7 days and the board offers Reconnect.
+6. **Google Calendar:** done 2026-10-27. Calendar API enabled in the sign-in client's project; the Data access scope step was skipped (Google shows an "unverified app" warning: Advanced → Go to …). `CALENDAR_AT_SIGNIN=1` is set, so signing in links the calendar. The consent screen is in Testing mode: access lapses after 7 days and the board offers Reconnect.
 7. **Print agent upgrade (user, sudo):** `sudo sh agent/install.sh` so labels carry urgency, due date and time.
 
 ## Working instructions for the next session

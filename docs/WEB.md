@@ -75,7 +75,7 @@ without `Secure`. When a request carries several cookies of one name, any one th
   `DATA_DIR/sessions/<hash>.json`), so restarts keep everyone signed in. Every request re-checks the email
   against `ALLOWED_EMAILS`.
 - `POST /auth/logout` (needs `X-Requested-With: kanban`) deletes the session server-side and clears `sid`, 204.
-- `GET /api/me` → 200 `{"email", "kanbanUrl", "editorUrl"}` or 401.
+- `GET /api/me` → 200 `{"email", "canPrint", "kanbanUrl", "editorUrl"}` or 401.
 - `Secure` is dropped from cookies only when the site origin is `http://` (local dev).
 
 ## Google Calendar sync (`kanban/calendar.mjs`)
@@ -155,6 +155,34 @@ down; `/api/*` and `/auth/*` are never touched. The board's CSP has `worker-src 
 - Editor CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
   font-src 'self' data: blob: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self';
   worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+
+## Route summary
+
+All routes answer on both hosts unless noted. The sections around this one give the details.
+
+| Route | Purpose |
+|---|---|
+| `GET /auth/login?return=/path` | Start Google sign-in (`hint=<email>` pre-selects an account, `switch=1` shows the chooser) |
+| `GET /auth/callback` | Google's redirect back |
+| `POST /auth/logout` | End the session |
+| `GET /api/me` | `{email, canPrint, kanbanUrl, editorUrl}` or 401 |
+| `GET /api/stream` | Server-Sent Events: a snapshot, then every event |
+| `POST /api/tasks` | Create a task `{title, notes?, column?, urgency?, due?, dueTime?, dueTz?}`; urgency `low`, `medium` (default) or `high`, due `YYYY-MM-DD` or empty, dueTime `HH:MM` (needs a due date), dueTz an IANA zone |
+| `PATCH /api/tasks/:id` | Change a task (any of title, notes, column, urgency, due, dueTime, dueTz, order) |
+| `DELETE /api/tasks/:id` | Delete a task |
+| `POST /api/tasks/:id/print` | Queue a label for the task |
+| `GET /auth/calendar` | Connect Google Calendar (board host, signed in): Google consent, then back to `/?calendar=connected` |
+| `GET /api/calendar` | Sync status `{available, connected, email, calendarId, lastSync, error, pending}` |
+| `POST /api/calendar/sync`, `POST /api/calendar/disconnect` | Sync now; disconnect (revokes Google access) |
+| `POST /api/calendar/colour` | Choose the event colour `{colour}`: a Google colour id `1` to `11`, or empty to colour by urgency |
+| `GET /manifest.webmanifest`, `/sw.js`, `/icons/<name>.png` | Install files, served without sign-in on both hosts |
+| `GET /api/printer` | Printer state `{state: "ready" or "inactive", reason, target, agent}` |
+| `POST /api/editor/print` | Queue a raw label `{payload: base64 TSPL, description, jobId?}` |
+| `GET /api/jobs/:id` | One job's status |
+| `GET /api/editor/cache`, `PUT /api/editor/cache/:key` | Editor settings |
+| `GET /api/editor/templates`, `PUT /api/editor/templates` | Editor templates |
+| `POST /api/agent/poll` | The print agent's pull subscription (Bearer token) |
+| `GET /healthz` | Health check |
 
 ## API (both hosts; every `/api/*` except the agent route needs a signed-in session)
 
